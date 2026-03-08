@@ -880,16 +880,6 @@ def _build_loaders():
         ("eia", "EIA nuclear/coal", build_eia_plants),
         ("chemical", "EPA FRS chemicals", build_frs_categories),
         ("refinery", "Refineries", build_refineries),
-        (
-            "lng",
-            "ArcGIS LNG terminals",
-            lambda: build_arcgis_category(
-                LNG_ITEM_ID,
-                SourceInfo("lng_terminal", "HIFLD / ArcGIS", "https://www.arcgis.com/home/item.html?id=7be303aaed0f47e19ca71e177786cbe9"),
-            ),
-        ),
-        ("superfund", "EPA Superfund", build_superfund),
-        ("usmin", "USGS USMIN", build_usmin),
     ]
 
 
