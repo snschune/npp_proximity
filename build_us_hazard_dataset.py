@@ -38,9 +38,13 @@ import io
 import re
 import argparse
 import subprocess
+import shutil
 import sys
+import time
+import tempfile
 import zipfile
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Iterable, Optional
 from urllib.parse import urljoin, urlparse
@@ -59,6 +63,10 @@ USER_AGENT = (
     "Chrome/145.0.0.0 Safari/537.36"
 )
 HEADERS = {"User-Agent": USER_AGENT}
+EIA_HEADERS = {
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+}
 TIMEOUT = 60
 RETRY_TOTAL = 5
 
@@ -178,26 +186,75 @@ def build_http_session() -> requests.Session:
 SESSION = build_http_session()
 
 
+def _is_eia_url(url: str) -> bool:
+    host = (urlparse(url).hostname or "").lower()
+    return host.endswith("eia.gov")
+
+
 def _curl_fallback_allowed(url: str) -> bool:
     host = (urlparse(url).hostname or "").lower()
-    return host.endswith("epa.gov") or host.endswith("ordsext.epa.gov")
+    return host.endswith("epa.gov") or host.endswith("ordsext.epa.gov") or host.endswith("eia.gov")
 
 
 def _curl_get_response(url: str) -> requests.Response:
-    cmd = ["curl", "-L", "--max-time", str(TIMEOUT), "-sS", url]
-    proc = subprocess.run(cmd, check=True, capture_output=True)
+    with tempfile.NamedTemporaryFile(delete=False) as body_tmp, tempfile.NamedTemporaryFile(delete=False) as hdr_tmp:
+        body_path = body_tmp.name
+        hdr_path = hdr_tmp.name
+    cmd = [
+        "curl",
+        "-L",
+        "--max-time",
+        str(TIMEOUT),
+        "--retry",
+        "4",
+        "--retry-all-errors",
+        "--retry-delay",
+        "2",
+        "-sS",
+        "-D",
+        hdr_path,
+        "-o",
+        body_path,
+        "-H",
+        f"User-Agent: {USER_AGENT}",
+    ]
+    if _is_eia_url(url):
+        cmd.extend(["-H", f"Accept: {EIA_HEADERS['Accept']}", "-H", f"Accept-Language: {EIA_HEADERS['Accept-Language']}"])
+    cmd.append(url)
+    subprocess.run(cmd, check=True)
+    with open(body_path, "rb") as f:
+        body = f.read()
+    with open(hdr_path, "r", encoding="utf-8", errors="ignore") as f:
+        hdr_text = f.read()
+    status_code = 200
+    for line in reversed(hdr_text.splitlines()):
+        m = re.match(r"^HTTP/\d+(?:\.\d+)?\s+(\d{3})\b", line.strip(), re.I)
+        if m:
+            status_code = int(m.group(1))
+            break
+    Path(body_path).unlink(missing_ok=True)
+    Path(hdr_path).unlink(missing_ok=True)
     resp = requests.Response()
-    resp.status_code = 200
+    resp.status_code = status_code
     resp.url = url
-    resp._content = proc.stdout
+    resp._content = body
+    resp.headers["Content-Type"] = ""
+    resp.raise_for_status()
     return resp
 
 
 def http_get(url: str, *, stream: bool = False) -> requests.Response:
+    is_eia = _is_eia_url(url)
+    req_headers = EIA_HEADERS if is_eia else None
     try:
-        r = SESSION.get(url, timeout=TIMEOUT, stream=stream)
-        r.raise_for_status()
-        return r
+        attempts = 5 if is_eia else 1
+        for i in range(attempts):
+            r = SESSION.get(url, timeout=TIMEOUT, stream=stream, headers=req_headers)
+            if is_eia and r.status_code == 503 and i < attempts - 1:
+                time.sleep(min(2**i, 12))
+                continue
+            r.raise_for_status()
+            return r
     except RequestException:
         if not _curl_fallback_allowed(url):
             raise
@@ -259,6 +316,34 @@ def discover_latest_eia860_zip() -> str:
     if zips:
         return zips[0]
     return links[0]
+
+
+def ensure_eia860_zip() -> Path:
+    canonical = WORKDIR / "eia860_latest.zip"
+    if canonical.exists() and zipfile.is_zipfile(canonical):
+        return canonical
+
+    cached_candidates = sorted(
+        [p for p in WORKDIR.glob("*.zip") if re.search(r"eia[-_ ]?860", p.name, re.I)],
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )
+    for candidate in cached_candidates:
+        if zipfile.is_zipfile(candidate):
+            if candidate != canonical:
+                shutil.copy2(candidate, canonical)
+            return canonical
+
+    url = discover_latest_eia860_zip()
+    tmp = canonical.with_suffix(".zip.tmp")
+    save_url(url, tmp)
+    tmp.replace(canonical)
+    if not zipfile.is_zipfile(canonical):
+        raise DownloadError(f"Downloaded EIA file is not a valid zip: {canonical}")
+    stamp = datetime.utcnow().strftime("%Y%m%dT%H%M%SZ")
+    backup = WORKDIR / f"eia860_{stamp}.zip"
+    shutil.copy2(canonical, backup)
+    return canonical
 
 
 def read_excel_from_zip(
@@ -336,8 +421,8 @@ def promote_header_row(raw: pd.DataFrame, *, max_scan_rows: int = 80) -> pd.Data
 
 
 def build_eia_plants() -> pd.DataFrame:
-    url = discover_latest_eia860_zip()
-    zip_bytes = fetch_bytes(url)
+    local_zip = ensure_eia860_zip()
+    zip_bytes = local_zip.read_bytes()
 
     # Plant workbook contains coordinates/state/name; fuel info now lives in generator workbook.
     raw_plants = read_excel_from_zip(zip_bytes, filename_pattern=r"plant.*\.(xls|xlsx)$", header=None)
