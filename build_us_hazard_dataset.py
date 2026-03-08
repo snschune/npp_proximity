@@ -35,18 +35,22 @@ and will skip shapefile/geojson sources that require them.
 from __future__ import annotations
 
 import io
-import json
 import re
+import argparse
+import subprocess
 import sys
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Optional
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 import pandas as pd
 import requests
 from bs4 import BeautifulSoup
+from requests.adapters import HTTPAdapter
+from requests.exceptions import RequestException
+from urllib3.util.retry import Retry
 
 
 USER_AGENT = (
@@ -56,6 +60,7 @@ USER_AGENT = (
 )
 HEADERS = {"User-Agent": USER_AGENT}
 TIMEOUT = 60
+RETRY_TOTAL = 5
 
 OUTPUT_CSV = "us_hazard_sites.csv"
 WORKDIR = Path("downloads")
@@ -119,6 +124,7 @@ STATE_NAME_TO_ABBR = {
 # Source landing pages
 EIA_860_PAGE = "https://www.eia.gov/electricity/data/eia860/"
 EPA_FRS_PAGE = "https://www.epa.gov/frs/geospatial-data-download-service"
+EPA_FRS_COMBINED_PAGE = "https://www.epa.gov/frs/epa-state-combined-csv-download-files"
 EPA_SUPERFUND_PAGE = "https://www.epa.gov/superfund/superfund-data-and-reports"
 USMIN_PAGE = "https://www.usgs.gov/centers/gggsc/science/usmin-mineral-deposit-database"
 USMIN_DATA_PAGE = "https://mrdata.usgs.gov/usmin/"
@@ -126,6 +132,7 @@ USMIN_DATA_PAGE = "https://mrdata.usgs.gov/usmin/"
 # ArcGIS item IDs surfaced from public item pages / search results.
 REFINERY_ITEM_ID = "bca9cc67d6664282900d7d31014a2bfe"  # Petroleum Refineries (EIA)
 LNG_ITEM_ID = "7be303aaed0f47e19ca71e177786cbe9"  # LNG Import/Export Terminals
+REFINERY_ARCGIS_LINK = "https://www.arcgis.com/home/item.html?id=bca9cc67d6664282900d7d31014a2bfe"
 
 
 @dataclass
@@ -150,10 +157,53 @@ def normalize_state_value(value: object) -> str:
     return STATE_NAME_TO_ABBR.get(s, "")
 
 
+def build_http_session() -> requests.Session:
+    retry = Retry(
+        total=RETRY_TOTAL,
+        connect=RETRY_TOTAL,
+        read=RETRY_TOTAL,
+        backoff_factor=1.0,
+        status_forcelist=(429, 500, 502, 503, 504),
+        allowed_methods=frozenset({"GET"}),
+        respect_retry_after_header=True,
+    )
+    adapter = HTTPAdapter(max_retries=retry)
+    session = requests.Session()
+    session.headers.update(HEADERS)
+    session.mount("https://", adapter)
+    session.mount("http://", adapter)
+    return session
+
+
+SESSION = build_http_session()
+
+
+def _curl_fallback_allowed(url: str) -> bool:
+    host = (urlparse(url).hostname or "").lower()
+    return host.endswith("epa.gov") or host.endswith("ordsext.epa.gov")
+
+
+def _curl_get_response(url: str) -> requests.Response:
+    cmd = ["curl", "-L", "--max-time", str(TIMEOUT), "-sS", url]
+    proc = subprocess.run(cmd, check=True, capture_output=True)
+    resp = requests.Response()
+    resp.status_code = 200
+    resp.url = url
+    resp._content = proc.stdout
+    return resp
+
+
 def http_get(url: str, *, stream: bool = False) -> requests.Response:
-    r = requests.get(url, headers=HEADERS, timeout=TIMEOUT, stream=stream)
-    r.raise_for_status()
-    return r
+    try:
+        r = SESSION.get(url, timeout=TIMEOUT, stream=stream)
+        r.raise_for_status()
+        return r
+    except RequestException:
+        if not _curl_fallback_allowed(url):
+            raise
+        # Fallback for environments where DNS/network policy blocks requests
+        # but allows shell curl to the same EPA endpoints.
+        return _curl_get_response(url)
 
 
 def fetch_text(url: str) -> str:
@@ -171,6 +221,12 @@ def save_url(url: str, dest: Path) -> Path:
             if chunk:
                 f.write(chunk)
     return dest
+
+
+def local_name_from_url(url: str) -> str:
+    parsed = urlparse(url)
+    name = Path(parsed.path).name.strip()
+    return name or "downloaded_file"
 
 
 def find_links(page_url: str, patterns: Iterable[str], *, first: bool = True) -> str | list[str]:
@@ -205,14 +261,25 @@ def discover_latest_eia860_zip() -> str:
     return links[0]
 
 
-def read_excel_from_zip(zip_bytes: bytes, filename_pattern: str, sheet_name: Optional[str] = None) -> pd.DataFrame:
+def read_excel_from_zip(
+    zip_bytes: bytes,
+    filename_pattern: str,
+    sheet_name: int | str | None = 0,
+    **kwargs,
+) -> pd.DataFrame:
     with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
         names = zf.namelist()
         match = next((n for n in names if re.search(filename_pattern, Path(n).name, re.I)), None)
         if match is None:
             raise DownloadError(f"Could not find file matching {filename_pattern!r} in zip: {names[:10]}")
         with zf.open(match) as f:
-            return pd.read_excel(f, sheet_name=sheet_name, engine="openpyxl")
+            data = pd.read_excel(f, sheet_name=sheet_name, engine="openpyxl", **kwargs)
+            # pandas returns a dict when sheet_name=None; normalize to one DataFrame.
+            if isinstance(data, dict):
+                if not data:
+                    raise DownloadError(f"No sheets found in workbook {Path(match).name}.")
+                return next(iter(data.values()))
+            return data
 
 
 def normalize_columns(df: pd.DataFrame) -> pd.DataFrame:
@@ -229,61 +296,121 @@ def pick_first_existing(df: pd.DataFrame, candidates: list[str]) -> str:
     raise KeyError(f"None of the candidate columns exist: {candidates!r}\nAvailable: {list(df.columns)}")
 
 
+def promote_header_row(raw: pd.DataFrame, *, max_scan_rows: int = 80) -> pd.DataFrame:
+    def _norm(v: object) -> str:
+        s = "" if v is None or pd.isna(v) else str(v)
+        s = re.sub(r"\s+", " ", s).strip().lower()
+        return s.replace("*", "")
+
+    scan_rows = min(max_scan_rows, len(raw))
+    header_idx: int | None = None
+    for i in range(scan_rows):
+        labels = [_norm(v) for v in raw.iloc[i].tolist()]
+        has_plant_code = any(x == "plant code" for x in labels)
+        has_name = any("plant name" in x for x in labels)
+        has_state = any(x in {"state", "plant state"} for x in labels)
+        has_lat = any("latitude" in x for x in labels)
+        has_lon = any("longitude" in x for x in labels)
+        has_generator_id = any("generator id" in x for x in labels)
+        has_tech_or_energy = any(("technology" in x) or ("energy source" in x) for x in labels)
+
+        plant_signature = has_name and has_state and has_lat and has_lon
+        generator_signature = has_plant_code and has_name and (has_generator_id or has_tech_or_energy)
+        if plant_signature or generator_signature:
+            header_idx = i
+            break
+
+    if header_idx is None:
+        raise DownloadError("Could not locate the header row in EIA plant workbook.")
+
+    header_vals = []
+    for j, v in enumerate(raw.iloc[header_idx].tolist()):
+        if v is None or pd.isna(v):
+            header_vals.append(f"Unnamed: {j}")
+        else:
+            header_vals.append(str(v).strip())
+
+    out = raw.iloc[header_idx + 1 :].copy()
+    out.columns = header_vals
+    return out
+
+
 def build_eia_plants() -> pd.DataFrame:
     url = discover_latest_eia860_zip()
     zip_bytes = fetch_bytes(url)
 
-    # The plant-level workbook usually has "Plant" in the filename.
-    plants = read_excel_from_zip(zip_bytes, filename_pattern=r"plant.*\.(xls|xlsx)$")
-    plants = normalize_columns(plants)
+    # Plant workbook contains coordinates/state/name; fuel info now lives in generator workbook.
+    raw_plants = read_excel_from_zip(zip_bytes, filename_pattern=r"plant.*\.(xls|xlsx)$", header=None)
+    plants = normalize_columns(promote_header_row(raw_plants))
 
+    plant_code_col = pick_first_existing(plants, ["Plant Code", "Plant ID", "Plant Id"])
     name_col = pick_first_existing(plants, ["Plant Name", "Plant Name\n", "Plant Name *"])
     state_col = pick_first_existing(plants, ["State", "Plant State"])
     lat_col = pick_first_existing(plants, ["Latitude", "Plant Latitude"])
     lon_col = pick_first_existing(plants, ["Longitude", "Plant Longitude"])
 
-    # Fuel code / predominant energy source names vary slightly by year.
-    fuel_col = pick_first_existing(
-        plants,
-        [
-            "Predominant Energy Source",
-            "Primary Purpose",
-            "Plant Primary Coal/Oil/Gas/Biomass/Solar/Geo/Wind/Hydro/Nuclear Code",
-            "AER Fuel Type Code",
-        ],
-    )
+    raw_gens = read_excel_from_zip(zip_bytes, filename_pattern=r"generator.*\.(xls|xlsx)$", header=None)
+    gens = normalize_columns(promote_header_row(raw_gens))
+    gen_plant_code_col = pick_first_existing(gens, ["Plant Code", "Plant ID", "Plant Id"])
+    energy_cols = [c for c in gens.columns if re.fullmatch(r"Energy Source \d+", c, flags=re.I)]
+    if not energy_cols:
+        energy_cols = [pick_first_existing(gens, ["AER Fuel Type Code", "Energy Source", "Energy Source 1"])]
 
-    out = plants[[name_col, state_col, lat_col, lon_col, fuel_col]].copy()
-    out.columns = ["name", "state", "lat", "lon", "fuel"]
-    out["fuel"] = out["fuel"].astype(str).str.strip().str.upper()
+    gen_fuels = gens[[gen_plant_code_col] + energy_cols].copy()
+    gen_fuels[gen_plant_code_col] = pd.to_numeric(gen_fuels[gen_plant_code_col], errors="coerce")
+    long = gen_fuels.melt(
+        id_vars=[gen_plant_code_col],
+        value_vars=energy_cols,
+        value_name="fuel",
+    )
+    long["fuel"] = long["fuel"].astype(str).str.strip().str.upper()
+    long = long[long["fuel"].notna() & (long["fuel"] != "") & (long["fuel"] != "NAN")]
+
+    plants_min = plants[[plant_code_col, name_col, state_col, lat_col, lon_col]].copy()
+    plants_min.columns = ["plant_code", "name", "state", "lat", "lon"]
+    plants_min["plant_code"] = pd.to_numeric(plants_min["plant_code"], errors="coerce")
+    plants_min = plants_min.dropna(subset=["plant_code", "lat", "lon", "name"])
+
+    long = long.rename(columns={gen_plant_code_col: "plant_code"})
+    merged = plants_min.merge(long[["plant_code", "fuel"]], on="plant_code", how="inner")
 
     def _mk(df: pd.DataFrame, fuel_values: set[str], category: str) -> pd.DataFrame:
         x = df[df["fuel"].isin(fuel_values)].copy()
+        x = x.drop_duplicates(subset=["plant_code"])
         x["unit"] = ""
         x["category"] = category
         x["source"] = "EIA-860"
         x["link"] = EIA_860_PAGE
         return x[["name", "unit", "category", "lat", "lon", "state", "source", "link"]]
 
-    nuclear = _mk(out, {"NUC", "NUCLEAR"}, "nuclear")
-    coal = _mk(out, {"COL", "WC", "BIT", "SUB", "LIG", "RC", "SGC", "COAL"}, "coal")
+    nuclear = _mk(merged, {"NUC", "NUCLEAR"}, "nuclear")
+    coal = _mk(merged, {"COL", "WC", "BIT", "SUB", "LIG", "ANT", "SC", "RC", "SGC", "COAL"}, "coal")
     return pd.concat([nuclear, coal], ignore_index=True)
 
 
 def discover_frs_zip() -> str:
-    links = find_links(EPA_FRS_PAGE, patterns=[r"frs", r"zip"], first=False)
-    # Prefer the national combined zip if present.
-    priority = [u for u in links if re.search(r"combined|national|all", u, re.I) and u.lower().endswith(".zip")]
-    if priority:
-        return priority[0]
+    # EPA now publishes the detailed CSV bundle on a dedicated "combined" page.
+    links = find_links(
+        EPA_FRS_COMBINED_PAGE,
+        patterns=[r"national_combined\.zip", r"state_combined_.*\.zip", r"\.zip$"],
+        first=False,
+    )
+    national = [u for u in links if re.search(r"national_combined\.zip$", u, re.I)]
+    if national:
+        return national[0]
     zips = [u for u in links if u.lower().endswith(".zip")]
     if zips:
         return zips[0]
-    raise DownloadError("Could not identify FRS zip download.")
+    raise DownloadError("Could not identify FRS combined CSV zip download.")
 
 
-def read_csv_from_zip(zip_bytes: bytes, filename_pattern: str, **kwargs) -> pd.DataFrame:
-    with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
+def read_csv_from_zip(zip_source: bytes | str | Path, filename_pattern: str, **kwargs) -> pd.DataFrame:
+    if isinstance(zip_source, (str, Path)):
+        zf = zipfile.ZipFile(str(zip_source))
+    else:
+        zf = zipfile.ZipFile(io.BytesIO(zip_source))
+
+    with zf:
         names = zf.namelist()
         match = next((n for n in names if re.search(filename_pattern, Path(n).name, re.I)), None)
         if match is None:
@@ -292,49 +419,119 @@ def read_csv_from_zip(zip_bytes: bytes, filename_pattern: str, **kwargs) -> pd.D
             return pd.read_csv(f, low_memory=False, **kwargs)
 
 
-def build_frs_categories() -> pd.DataFrame:
-    zip_bytes = fetch_bytes(discover_frs_zip())
+def ensure_frs_zip() -> Path:
+    local_zip = WORKDIR / "national_combined.zip"
+    if not local_zip.exists():
+        zip_url = discover_frs_zip()
+        local_zip = WORKDIR / local_name_from_url(zip_url)
+        if not local_zip.exists():
+            save_url(zip_url, local_zip)
+    return local_zip
 
-    facilities = normalize_columns(read_csv_from_zip(zip_bytes, r"FRS_?FACILIT.*\.csv$"))
-    naics = normalize_columns(read_csv_from_zip(zip_bytes, r"FRS_?NAICS.*\.csv$|NAICS.*\.csv$"))
 
-    fac_reg = pick_first_existing(facilities, ["REGISTRY_ID", "Registry_ID"])
-    fac_name = pick_first_existing(facilities, ["PRIMARY_NAME", "Primary_name", "PGM_SYS_ACRNM", "FACILITY_NAME"])
-    fac_state = pick_first_existing(facilities, ["STATE_CODE", "State_Code", "STATE_ABBR"])
-    fac_lat = pick_first_existing(facilities, ["LATITUDE83", "Latitude83", "LATITUDE"])
-    fac_lon = pick_first_existing(facilities, ["LONGITUDE83", "Longitude83", "LONGITUDE"])
+def build_frs_naics_category(naics_prefix: str, category: str, *, source: str, link: str) -> pd.DataFrame:
+    local_zip = ensure_frs_zip()
+    with zipfile.ZipFile(local_zip) as zf:
+        names = zf.namelist()
+        fac_member = next(
+            (n for n in names if re.search(r"(FRS_?FACILIT.*|.*_FACILITY_FILE)\.csv$", Path(n).name, re.I)),
+            None,
+        )
+        naics_member = next(
+            (n for n in names if re.search(r"(FRS_?NAICS.*|.*_NAICS_FILE)\.csv$", Path(n).name, re.I)),
+            None,
+        )
+        if fac_member is None or naics_member is None:
+            raise DownloadError("Could not find FRS facility/NAICS CSV members in combined zip.")
 
-    naics_reg = pick_first_existing(naics, ["REGISTRY_ID", "Registry_ID"])
-    naics_code = pick_first_existing(naics, ["NAICS_CODE", "Naics_Code"])
-    naics_primary = None
-    for c in ["PRIMARY_IND", "PRIMARY_INDICATOR_FLAG", "Primary_Ind"]:
-        if c in naics.columns:
-            naics_primary = c
-            break
+        with zf.open(naics_member) as f:
+            naics_header = normalize_columns(pd.read_csv(f, nrows=0))
 
-    fac = facilities[[fac_reg, fac_name, fac_state, fac_lat, fac_lon]].copy()
-    fac.columns = ["registry_id", "name", "state", "lat", "lon"]
+        naics_reg = pick_first_existing(naics_header, ["REGISTRY_ID", "Registry_ID"])
+        naics_code = pick_first_existing(naics_header, ["NAICS_CODE", "Naics_Code"])
+        naics_primary = None
+        for c in ["PRIMARY_IND", "PRIMARY_INDICATOR_FLAG", "Primary_Ind"]:
+            if c in naics_header.columns:
+                naics_primary = c
+                break
 
-    n = naics[[naics_reg, naics_code] + ([naics_primary] if naics_primary else [])].copy()
-    n.columns = ["registry_id", "naics_code"] + (["primary_ind"] if naics_primary else [])
-    n["naics_code"] = n["naics_code"].astype(str).str.extract(r"(\d{2,6})", expand=False)
-    if "primary_ind" in n.columns:
-        n = n[(n["primary_ind"].astype(str).str.upper().isin(["Y", "YES", "1", "TRUE"])) | n["primary_ind"].isna()]
+        matched_registry_ids: set[str] = set()
+        naics_usecols = [naics_reg, naics_code] + ([naics_primary] if naics_primary else [])
+        with zf.open(naics_member) as f:
+            for chunk in pd.read_csv(
+                f,
+                usecols=naics_usecols,
+                dtype=str,
+                low_memory=True,
+                chunksize=250_000,
+            ):
+                chunk = normalize_columns(chunk)
+                chunk = chunk.rename(columns={naics_reg: "registry_id", naics_code: "naics_code"})
+                chunk["registry_id"] = chunk["registry_id"].astype(str).str.strip()
+                chunk["naics_code"] = chunk["naics_code"].astype(str).str.extract(r"(\d{2,6})", expand=False)
+                if naics_primary and naics_primary in chunk.columns:
+                    primary = chunk[naics_primary].astype(str).str.upper()
+                    chunk = chunk[(primary.isin(["Y", "YES", "1", "TRUE"])) | chunk[naics_primary].isna()]
+                matched_ids = chunk.loc[chunk["naics_code"].str.startswith(naics_prefix, na=False), "registry_id"]
+                matched_registry_ids.update(x for x in matched_ids if x)
 
-    merged = fac.merge(n, on="registry_id", how="left")
-    merged = merged.dropna(subset=["lat", "lon", "name"])
+        if not matched_registry_ids:
+            return pd.DataFrame(columns=["name", "unit", "category", "lat", "lon", "state", "source", "link"])
 
-    # NAICS filters
-    # 325*** = Chemical manufacturing
-    # 32411* = Petroleum refineries
-    chemical = merged[merged["naics_code"].str.startswith("325", na=False)].copy()
-    chemical["unit"] = ""
-    chemical["category"] = "chemical"
-    chemical["source"] = "EPA FRS"
-    chemical["link"] = EPA_FRS_PAGE
+        with zf.open(fac_member) as f:
+            fac_header = normalize_columns(pd.read_csv(f, nrows=0))
 
+        fac_reg = pick_first_existing(fac_header, ["REGISTRY_ID", "Registry_ID"])
+        fac_name = pick_first_existing(fac_header, ["PRIMARY_NAME", "Primary_name", "PGM_SYS_ACRNM", "FACILITY_NAME"])
+        fac_state = pick_first_existing(fac_header, ["STATE_CODE", "State_Code", "STATE_ABBR"])
+        fac_lat = pick_first_existing(fac_header, ["LATITUDE83", "Latitude83", "LATITUDE"])
+        fac_lon = pick_first_existing(fac_header, ["LONGITUDE83", "Longitude83", "LONGITUDE"])
+
+        fac_usecols = [fac_reg, fac_name, fac_state, fac_lat, fac_lon]
+        facility_hits: list[pd.DataFrame] = []
+        with zf.open(fac_member) as f:
+            for chunk in pd.read_csv(
+                f,
+                usecols=fac_usecols,
+                dtype=str,
+                low_memory=True,
+                chunksize=250_000,
+            ):
+                chunk = normalize_columns(chunk)
+                chunk = chunk.rename(
+                    columns={
+                        fac_reg: "registry_id",
+                        fac_name: "name",
+                        fac_state: "state",
+                        fac_lat: "lat",
+                        fac_lon: "lon",
+                    }
+                )
+                chunk["registry_id"] = chunk["registry_id"].astype(str).str.strip()
+                chunk = chunk[chunk["registry_id"].isin(matched_registry_ids)]
+                if chunk.empty:
+                    continue
+                chunk["lat"] = pd.to_numeric(chunk["lat"], errors="coerce")
+                chunk["lon"] = pd.to_numeric(chunk["lon"], errors="coerce")
+                chunk = chunk.dropna(subset=["lat", "lon", "name"])
+                if not chunk.empty:
+                    facility_hits.append(chunk[["name", "lat", "lon", "state"]].copy())
+
+    if not facility_hits:
+        return pd.DataFrame(columns=["name", "unit", "category", "lat", "lon", "state", "source", "link"])
+
+    out = pd.concat(facility_hits, ignore_index=True)
+    out = out.drop_duplicates(subset=["name", "lat", "lon", "state"])
+    out["unit"] = ""
+    out["category"] = category
+    out["source"] = source
+    out["link"] = link
     cols = ["name", "unit", "category", "lat", "lon", "state", "source", "link"]
-    return chemical[cols]
+    return out[cols]
+
+
+def build_frs_categories() -> pd.DataFrame:
+    return build_frs_naics_category("325", "chemical", source="EPA FRS", link=EPA_FRS_PAGE)
 
 
 def discover_superfund_file() -> str:
@@ -362,7 +559,7 @@ def build_superfund() -> pd.DataFrame:
             "Superfund loader needs geopandas/pyogrio because EPA commonly publishes this as a geospatial file."
         )
 
-    local = WORKDIR / Path(url).name
+    local = WORKDIR / local_name_from_url(url)
     save_url(url, local)
     gdf = gpd.read_file(local)
     gdf.columns = [str(c).strip() for c in gdf.columns]
@@ -402,6 +599,17 @@ def discover_arcgis_service_url(item_id: str) -> str:
     raise DownloadError(f"ArcGIS item {item_id} does not expose a service URL.")
 
 
+def first_numeric_pair(value: object) -> Optional[tuple[float, float]]:
+    if isinstance(value, (list, tuple)):
+        if len(value) >= 2 and all(isinstance(v, (int, float)) for v in value[:2]):
+            return float(value[0]), float(value[1])
+        for item in value:
+            found = first_numeric_pair(item)
+            if found is not None:
+                return found
+    return None
+
+
 def arcgis_query_all(service_url: str) -> pd.DataFrame:
     query_url = f"{service_url}/query"
 
@@ -411,7 +619,10 @@ def arcgis_query_all(service_url: str) -> pd.DataFrame:
         "returnCountOnly": "true",
         "f": "json",
     }
-    count = http_get(query_url + "?" + requests.compat.urlencode(params)).json()["count"]
+    count_payload = http_get(query_url + "?" + requests.compat.urlencode(params)).json()
+    count = int(count_payload.get("count", 0))
+    if count <= 0:
+        return pd.DataFrame()
 
     # Then page through features.
     batch_size = 2000
@@ -423,6 +634,7 @@ def arcgis_query_all(service_url: str) -> pd.DataFrame:
             "outFields": "*",
             "returnGeometry": "true",
             "f": "geojson",
+            "outSR": "4326",
             "resultRecordCount": str(batch_size),
             "resultOffset": str(offset),
         }
@@ -435,10 +647,9 @@ def arcgis_query_all(service_url: str) -> pd.DataFrame:
         for feat in feats:
             p = dict(feat.get("properties", {}))
             geom = feat.get("geometry") or {}
-            coords = geom.get("coordinates")
-            if isinstance(coords, list) and len(coords) >= 2:
-                p["lon"] = coords[0]
-                p["lat"] = coords[1]
+            pair = first_numeric_pair(geom.get("coordinates"))
+            if pair is not None:
+                p["lon"], p["lat"] = pair
             props.append(p)
         rows.append(pd.DataFrame(props))
         offset += batch_size
@@ -492,6 +703,20 @@ def build_arcgis_category(item_id: str, source_info: SourceInfo) -> pd.DataFrame
     return out.dropna(subset=["lat", "lon"])
 
 
+def build_refineries() -> pd.DataFrame:
+    try:
+        return build_arcgis_category(
+            REFINERY_ITEM_ID,
+            SourceInfo("refinery", "EIA Atlas / ArcGIS", REFINERY_ARCGIS_LINK),
+        )
+    except Exception as exc:
+        print(
+            f"[WARN] ArcGIS refineries unavailable ({exc}); falling back to EPA FRS NAICS 32411*.",
+            file=sys.stderr,
+        )
+        return build_frs_naics_category("32411", "refinery", source="EPA FRS", link=EPA_FRS_PAGE)
+
+
 def build_usmin() -> pd.DataFrame:
     # USMIN distributes geospatial data from MRData. This loader tries to discover a current
     # downloadable geospatial file from the MRData landing page, then uses geopandas to read it.
@@ -511,7 +736,7 @@ def build_usmin() -> pd.DataFrame:
         raise DownloadError("Could not discover a downloadable USMIN geospatial file.")
 
     url = preferred[0]
-    local = WORKDIR / Path(url).name
+    local = WORKDIR / local_name_from_url(url)
     save_url(url, local)
     gdf = gpd.read_file(local)
     gdf.columns = [str(c).strip() for c in gdf.columns]
@@ -565,31 +790,37 @@ def clean_final(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def main(output_csv: str = OUTPUT_CSV) -> int:
-    parts: list[pd.DataFrame] = []
-
-    loaders = [
-        ("EIA nuclear/coal", build_eia_plants),
-        ("EPA FRS chemicals", build_frs_categories),
+def _build_loaders():
+    return [
+        ("eia", "EIA nuclear/coal", build_eia_plants),
+        ("chemical", "EPA FRS chemicals", build_frs_categories),
+        ("refinery", "Refineries", build_refineries),
         (
-            "ArcGIS refineries",
-            lambda: build_arcgis_category(
-                REFINERY_ITEM_ID,
-                SourceInfo("refinery", "EIA Atlas / ArcGIS", "https://www.arcgis.com/home/item.html?id=bca9cc67d6664282900d7d31014a2bfe"),
-            ),
-        ),
-        (
+            "lng",
             "ArcGIS LNG terminals",
             lambda: build_arcgis_category(
                 LNG_ITEM_ID,
                 SourceInfo("lng_terminal", "HIFLD / ArcGIS", "https://www.arcgis.com/home/item.html?id=7be303aaed0f47e19ca71e177786cbe9"),
             ),
         ),
-        ("EPA Superfund", build_superfund),
-        ("USGS USMIN", build_usmin),
+        ("superfund", "EPA Superfund", build_superfund),
+        ("usmin", "USGS USMIN", build_usmin),
     ]
 
-    for label, loader in loaders:
+
+def main(output_csv: str = OUTPUT_CSV, only: Optional[set[str]] = None) -> int:
+    parts: list[pd.DataFrame] = []
+
+    loaders = _build_loaders()
+    if only:
+        only = {x.strip().lower() for x in only if x.strip()}
+        available = {k for k, _, _ in loaders}
+        unknown = sorted(only - available)
+        if unknown:
+            raise SystemExit(f"Unknown --only key(s): {', '.join(unknown)}. Available: {', '.join(sorted(available))}")
+        loaders = [x for x in loaders if x[0] in only]
+
+    for _, label, loader in loaders:
         try:
             print(f"[INFO] Loading {label} ...", file=sys.stderr)
             df = loader()
@@ -610,5 +841,17 @@ def main(output_csv: str = OUTPUT_CSV) -> int:
     return 0
 
 
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Build U.S. hazard dataset from public sources.")
+    parser.add_argument("output_csv", nargs="?", default=OUTPUT_CSV)
+    parser.add_argument(
+        "--only",
+        help="Comma-separated loader keys to run (e.g., chemical or eia,chemical).",
+    )
+    return parser.parse_args(argv)
+
+
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1] if len(sys.argv) > 1 else OUTPUT_CSV))
+    args = parse_args(sys.argv[1:])
+    only = set(args.only.split(",")) if args.only else None
+    raise SystemExit(main(args.output_csv, only=only))

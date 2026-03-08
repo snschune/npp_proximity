@@ -33,6 +33,12 @@ Current implementation covers:
 1. Create a virtual environment.
 2. Install project dependencies.
 
+Using `conda` (fully reproducible):
+```bash
+conda env create -f environment.yml
+conda activate harvard-npp-bs
+```
+
 Using `uv` (preferred):
 ```bash
 uv venv
