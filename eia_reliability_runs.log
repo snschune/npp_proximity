@@ -1,0 +1,51 @@
+run=1 status=FAIL rc=1 start=2026-03-08T19:23:03Z end=2026-03-08T19:23:33Z
+  [INFO] Loading EIA nuclear/coal ...
+  [WARN] EIA nuclear/coal failed: HTTPSConnectionPool(host='www.eia.gov', port=443): Max retries exceeded with url: /electricity/data/eia860/ (Caused by NameResolutionError("HTTPSConnection(host='www.eia.gov', port=443): Failed to resolve 'www.eia.gov' ([Errno -2] Name or service not known)"))
+  No datasets were loaded successfully.
+
+run=2 status=FAIL rc=1 start=2026-03-08T19:23:33Z end=2026-03-08T19:24:04Z
+  [INFO] Loading EIA nuclear/coal ...
+  [WARN] EIA nuclear/coal failed: HTTPSConnectionPool(host='www.eia.gov', port=443): Max retries exceeded with url: /electricity/data/eia860/ (Caused by NameResolutionError("HTTPSConnection(host='www.eia.gov', port=443): Failed to resolve 'www.eia.gov' ([Errno -2] Name or service not known)"))
+  No datasets were loaded successfully.
+
+run=3 status=FAIL rc=1 start=2026-03-08T19:24:04Z end=2026-03-08T19:24:35Z
+  [INFO] Loading EIA nuclear/coal ...
+  [WARN] EIA nuclear/coal failed: HTTPSConnectionPool(host='www.eia.gov', port=443): Max retries exceeded with url: /electricity/data/eia860/ (Caused by NameResolutionError("HTTPSConnection(host='www.eia.gov', port=443): Failed to resolve 'www.eia.gov' ([Errno -2] Name or service not known)"))
+  No datasets were loaded successfully.
+
+run=4 status=FAIL rc=1 start=2026-03-08T19:24:35Z end=2026-03-08T19:25:05Z
+  [INFO] Loading EIA nuclear/coal ...
+  [WARN] EIA nuclear/coal failed: HTTPSConnectionPool(host='www.eia.gov', port=443): Max retries exceeded with url: /electricity/data/eia860/ (Caused by NameResolutionError("HTTPSConnection(host='www.eia.gov', port=443): Failed to resolve 'www.eia.gov' ([Errno -2] Name or service not known)"))
+  No datasets were loaded successfully.
+
+run=5 status=FAIL rc=1 start=2026-03-08T19:25:05Z end=2026-03-08T19:25:36Z
+  [INFO] Loading EIA nuclear/coal ...
+  [WARN] EIA nuclear/coal failed: HTTPSConnectionPool(host='www.eia.gov', port=443): Max retries exceeded with url: /electricity/data/eia860/ (Caused by NameResolutionError("HTTPSConnection(host='www.eia.gov', port=443): Failed to resolve 'www.eia.gov' ([Errno -2] Name or service not known)"))
+  No datasets were loaded successfully.
+
+run=6 status=FAIL rc=1 start=2026-03-08T19:25:36Z end=2026-03-08T19:26:07Z
+  [INFO] Loading EIA nuclear/coal ...
+  [WARN] EIA nuclear/coal failed: HTTPSConnectionPool(host='www.eia.gov', port=443): Max retries exceeded with url: /electricity/data/eia860/ (Caused by NameResolutionError("HTTPSConnection(host='www.eia.gov', port=443): Failed to resolve 'www.eia.gov' ([Errno -2] Name or service not known)"))
+  No datasets were loaded successfully.
+
+run=7 status=FAIL rc=1 start=2026-03-08T19:26:07Z end=2026-03-08T19:26:38Z
+  [INFO] Loading EIA nuclear/coal ...
+  [WARN] EIA nuclear/coal failed: HTTPSConnectionPool(host='www.eia.gov', port=443): Max retries exceeded with url: /electricity/data/eia860/ (Caused by NameResolutionError("HTTPSConnection(host='www.eia.gov', port=443): Failed to resolve 'www.eia.gov' ([Errno -2] Name or service not known)"))
+  No datasets were loaded successfully.
+
+run=8 status=FAIL rc=1 start=2026-03-08T19:26:38Z end=2026-03-08T19:27:08Z
+  [INFO] Loading EIA nuclear/coal ...
+  [WARN] EIA nuclear/coal failed: HTTPSConnectionPool(host='www.eia.gov', port=443): Max retries exceeded with url: /electricity/data/eia860/ (Caused by NameResolutionError("HTTPSConnection(host='www.eia.gov', port=443): Failed to resolve 'www.eia.gov' ([Errno -2] Name or service not known)"))
+  No datasets were loaded successfully.
+
+run=9 status=FAIL rc=1 start=2026-03-08T19:27:08Z end=2026-03-08T19:27:39Z
+  [INFO] Loading EIA nuclear/coal ...
+  [WARN] EIA nuclear/coal failed: HTTPSConnectionPool(host='www.eia.gov', port=443): Max retries exceeded with url: /electricity/data/eia860/ (Caused by NameResolutionError("HTTPSConnection(host='www.eia.gov', port=443): Failed to resolve 'www.eia.gov' ([Errno -2] Name or service not known)"))
+  No datasets were loaded successfully.
+
+run=10 status=FAIL rc=1 start=2026-03-08T19:27:39Z end=2026-03-08T19:28:10Z
+  [INFO] Loading EIA nuclear/coal ...
+  [WARN] EIA nuclear/coal failed: HTTPSConnectionPool(host='www.eia.gov', port=443): Max retries exceeded with url: /electricity/data/eia860/ (Caused by NameResolutionError("HTTPSConnection(host='www.eia.gov', port=443): Failed to resolve 'www.eia.gov' ([Errno -2] Name or service not known)"))
+  No datasets were loaded successfully.
+
+total_runs=10 success=0 fail=10

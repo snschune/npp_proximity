@@ -1,0 +1,57 @@
+nuclear_name,nuclear_state,nuclear_lat,nuclear_lon,coal_within_25mi,chemical_within_25mi,petro_within_25mi
+Browns Ferry,AL,34.7042,-87.1189,0,56,0
+Joseph M Farley,AL,31.2231,-85.1116,1,8,0
+Arkansas Nuclear One,AR,35.311,-93.2351,0,4,0
+Palo Verde,AZ,33.3881,-112.8617,0,4,0
+Diablo Canyon,CA,35.211536,-120.855542,0,20,0
+Millstone,CT,41.3107,-72.1677,0,27,0
+St Lucie,FL,27.348611,-80.246389,0,18,0
+Turkey Point,FL,25.4356,-80.3308,0,19,0
+Edwin I Hatch,GA,31.9342,-82.3447,0,6,0
+Vogtle,GA,33.1427,-81.7625,0,42,0
+Braidwood Generation Station,IL,41.2435,-88.2286,0,93,0
+Byron Generating Station,IL,42.0742,-89.2819,0,49,0
+Clinton Power Station,IL,40.1719,-88.8339,1,27,0
+Dresden Generating Station,IL,41.39,-88.27,0,112,0
+LaSalle Generating Station,IL,41.245498,-88.669066,0,45,0
+Quad Cities Generating Station,IL,41.726111,-90.310278,1,36,0
+Wolf Creek Generating Station,KS,38.23926,-95.68978,0,2,0
+River Bend,LA,30.757,-91.3327,1,56,0
+Waterford 3,LA,29.995267,-90.471581,0,115,0
+Calvert Cliffs Nuclear Power Plant,MD,38.4344,-76.4417,0,3,0
+Donald C Cook,MI,41.975604,-86.565206,1,31,0
+Fermi,MI,41.9631,-83.2581,1,94,0
+Palisades,MI,42.323,-86.3146,0,8,0
+Monticello Nuclear Facility,MN,45.3338,-93.8493,1,38,0
+Prairie Island,MN,44.622,-92.6333,0,36,0
+Callaway,MO,38.758919,-91.778841,0,11,0
+Grand Gulf,MS,32.0081,-91.0478,0,2,0
+Brunswick Nuclear,NC,33.9597,-78.0114,0,37,0
+Harris,NC,35.6334,-78.9556,1,101,0
+McGuire,NC,35.4331,-80.9486,1,184,0
+Cooper Nuclear Station,NE,40.3628,-95.6408,1,9,0
+Seabrook,NH,42.899167,-70.848889,1,135,0
+PSEG Hope Creek Generating Station,NJ,39.4666,-75.5377,0,430,0
+PSEG Salem Generating Station,NJ,39.4625,-75.5358,0,427,0
+James A Fitzpatrick,NY,43.52139,-76.408394,0,4,0
+Nine Mile Point Nuclear Station,NY,43.5211,-76.41,0,4,0
+R E Ginna Nuclear Power Plant,NY,43.2777,-77.3099,0,75,0
+Davis Besse,OH,41.5967,-83.0861,1,32,0
+Perry,OH,41.8006,-81.1439,1,65,0
+Beaver Valley,PA,40.6219,-80.4336,0,114,0
+Crane Clean Energy Center,PA,40.1515,-76.7232,2,57,0
+Limerick,PA,40.224303,-75.58744,0,225,0
+Peach Bottom,PA,39.758936,-76.268742,0,68,0
+TalenEnergy Susquehanna,PA,41.0919,-76.1462,3,42,0
+Catawba,SC,35.0514,-81.0694,0,195,0
+H B Robinson,SC,34.4017,-80.1589,1,9,0
+Oconee,SC,34.7939,-82.8986,0,15,0
+V C Summer,SC,34.2983,-81.3153,0,28,0
+Sequoyah,TN,35.2267,-85.0917,0,141,0
+Watts Bar Nuclear Plant,TN,35.6021,-84.7895,0,27,0
+Comanche Peak,TX,32.298365,-97.785515,0,13,0
+South Texas Project,TX,28.795,-96.0481,0,10,0
+North Anna,VA,38.06,-77.7897,0,10,0
+Surry,VA,37.1661,-76.6986,0,22,0
+Columbia Generating Station,WA,46.4711,-119.3339,0,14,0
+Point Beach Nuclear Plant,WI,44.2806,-87.5369,1,9,0

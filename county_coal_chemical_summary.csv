@@ -1,0 +1,3 @@
+target,radius_miles,n_counties,min,p25,median,mean,p75,max
+chemical,25.0,3222,0.0,2.0,9.0,34.23184357541899,24.0,1710.0
+coal,25.0,3222,0.0,0.0,0.0,0.244568590937306,0.0,6.0

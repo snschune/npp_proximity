@@ -1,0 +1,13 @@
+name: harvard-npp-bs
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - pandas
+  - requests
+  - openpyxl
+  - beautifulsoup4
+  - pyarrow
+  - geopandas
+  - pyogrio
+  - pip

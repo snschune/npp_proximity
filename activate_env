@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+
+# Activate the project's conda environment from Mambaforge.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  echo "Run this script with: source ./activate_env"
+  exit 1
+fi
+
+CONDA_SH="/home/sebastian/mambaforge3/etc/profile.d/conda.sh"
+ENV_NAME="harvard-npp-bs"
+ENV_PREFIX="/home/sebastian/mambaforge3/envs/harvard-npp-bs"
+ENV_PYTHON="$ENV_PREFIX/bin/python"
+
+if [[ ! -f "$CONDA_SH" ]]; then
+  echo "Missing conda setup file: $CONDA_SH"
+  return 1
+fi
+
+# Load conda shell functions, then activate the project env.
+source "$CONDA_SH"
+conda activate "$ENV_NAME" || conda activate "$ENV_PREFIX"
+
+# Fallback for shells where conda activation hooks are overridden.
+if [[ "$(command -v python)" != "$ENV_PYTHON" ]]; then
+  export PATH="$ENV_PREFIX/bin:$PATH"
+fi
+
+hash -r
+echo "Activated: $(command -v python)"
