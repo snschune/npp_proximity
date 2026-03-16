@@ -2,3 +2,16 @@ __pycache__/
 *.pyc
 downloads/
 .conda-env/
+.conda-pkgs/
+
+# Generated datasets / analysis outputs
+us_hazard_sites.csv
+us_county_coordinates_*.csv
+nuclear_proximity_counts*.csv
+nuclear_coal_chemical_detail*.csv
+nuclear_proximity_summary*.csv
+county_coal_chemical_counts*.csv
+county_coal_chemical_summary*.csv
+
+# Local test artifacts
+eia_reliability_runs.log
