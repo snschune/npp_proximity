@@ -144,13 +144,7 @@ def build_summary(per_nuclear: pd.DataFrame, radii_miles: list[float]) -> pd.Dat
                 {
                     "target": target_label,
                     "radius_miles": radius,
-                    "n_nuclear": int(len(s)),
-                    "min": float(s.min()),
-                    "p25": float(s.quantile(0.25)),
-                    "median": float(s.median()),
-                    "mean": float(s.mean()),
-                    "p75": float(s.quantile(0.75)),
-                    "max": float(s.max()),
+                    "average_count": float(s.mean()),
                 }
             )
     return pd.DataFrame(out_rows).sort_values(["target", "radius_miles"]).reset_index(drop=True)
@@ -211,13 +205,7 @@ def build_county_summary(county_counts: pd.DataFrame, radii_miles: list[float]) 
                 {
                     "target": target,
                     "radius_miles": radius,
-                    "n_counties": int(len(s)),
-                    "min": float(s.min()),
-                    "p25": float(s.quantile(0.25)),
-                    "median": float(s.median()),
-                    "mean": float(s.mean()),
-                    "p75": float(s.quantile(0.75)),
-                    "max": float(s.max()),
+                    "average_count": float(s.mean()),
                 }
             )
     return pd.DataFrame(out_rows).sort_values(["target", "radius_miles"]).reset_index(drop=True)
