@@ -1,0 +1,4 @@
+category,name,latitude,longitude,tolerance_degrees
+nuclear,Sample Nuclear Plant,0.0,0.0,0.0001
+coal,Sample Coal Plant,0.0,0.0,0.0001
+chemical,Sample Chemical Facility,0.0,0.0,0.0001

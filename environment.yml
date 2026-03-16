@@ -10,4 +10,5 @@ dependencies:
   - pyarrow
   - geopandas
   - pyogrio
+  - pytest
   - pip
