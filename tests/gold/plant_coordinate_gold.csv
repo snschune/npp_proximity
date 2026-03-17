@@ -1,4 +1,4 @@
 category,name,latitude,longitude,tolerance_degrees
-nuclear,Sample Nuclear Plant,0.0,0.0,0.0001
-coal,Sample Coal Plant,0.0,0.0,0.0001
-chemical,Sample Chemical Facility,0.0,0.0,0.0001
+nuclear,Columbia Generating Station,46.471111,-119.333889,0.01
+coal,Prairie State Generating Station,38.277778,-89.667778,0.01
+chemical,DENALI DREAMS SOAP COMPANY,61.2003,-149.90781,0.01

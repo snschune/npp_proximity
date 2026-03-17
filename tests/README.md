@@ -29,3 +29,11 @@ Place your files under `tests/gold/`:
   - Columns: `category,name,latitude,longitude,tolerance_degrees`
   - Use categories: `nuclear`, `coal`, `chemical`
   - Suggested count: 5 per category (minimum), 10+ preferred long-term.
+
+## Gold Data Provenance (Current Plan)
+
+- `nuclear` and `coal` reference coordinates: Wikipedia
+- `chemical` reference coordinates: EPA source data
+
+This setup is intentional: it cross-checks repository outputs against independent
+reference sources and exercises the data download + processing path end-to-end.
