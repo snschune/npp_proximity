@@ -1,0 +1,10 @@
+category,name,lat,lon
+nuclear,NPP_NY,40.740494,-73.990517
+nuclear,NPP_IDFalls,43.483411,-112.045054
+coal,Coal_IDFalls_0m,43.491039,-112.032394
+coal,Coal_IDFalls2_0m,43.530629,-112.008362
+coal,Coal_Rigby_15m,43.673335,-111.908798
+coal,Coal_Rexburg_26m,43.824124,-111.794815
+coal,Coal_Denver_far,39.800096,-105.034790
+chemical,Ch_Pocatello_46m,42.877474,-112.448502
+chemical,Ch_RockSprings_far,41.615442,-109.313965
