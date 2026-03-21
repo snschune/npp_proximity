@@ -1,4 +1,16 @@
 category,name,latitude,longitude,tolerance_degrees
-nuclear,Columbia Generating Station,46.471111,-119.333889,0.01
-coal,Prairie State Generating Station,38.277778,-89.667778,0.01
-chemical,DENALI DREAMS SOAP COMPANY,61.2003,-149.90781,0.01
+nuclear,Columbia Generating Station,46.471111,-119.333889,0.02
+nuclear,James A Fitzpatrick,43.523333,-76.398333,0.02
+nuclear,Donald C Cook,41.975556,-86.565278,0.02
+nuclear,Joseph M Farley,31.223056,-85.111667,0.02
+nuclear,Browns Ferry,34.703889,-87.118611,0.02
+coal,Prairie State Generating Station,38.277778,-89.667778,0.02
+coal,Tennessee Eastman Operations,36.521151,-82.547853,0.02
+coal,S D Warren Westbrook,43.684444,-70.353611,0.02
+coal,James H Miller Jr,33.631944,-87.060556,0.02
+coal,Covington Facility,37.7997,-79.9947,0.02
+chemical,DENALI DREAMS SOAP COMPANY,61.2003,-149.90781,0.02
+chemical,LIFE SCIENCES ADVANCED TECHNOLOGIES INC,27.798379,-82.739801,0.02
+chemical,COSMIC PLASTICS INC,34.451583,-118.631243,0.02
+chemical,AVANTI POLAR LIPIDS INC,33.255655,-86.820492,0.02
+chemical,MISSISSIPPI ETHANOL LLC,33.501967,-89.726947,0.02

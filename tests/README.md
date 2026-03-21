@@ -39,7 +39,10 @@ Place your files under `tests/gold/`:
 
 ## Gold Data Provenance (Current Plan)
 
-- `nuclear` and `coal` reference coordinates: Wikipedia
+- `nuclear` reference coordinates: Wikipedia
+- `coal` reference coordinates: mostly Wikipedia, with exceptions:
+  - `Tennessee Eastman Operations`: Google Maps
+  - `Covington Facility`: GEM Wiki (`https://www.gem.wiki/Covington_Westvaco_power_station`)
 - `chemical` reference coordinates: EPA source data
 
 This setup is intentional: it cross-checks repository outputs against independent
