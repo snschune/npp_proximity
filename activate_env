@@ -6,9 +6,9 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   exit 1
 fi
 
-CONDA_SH="/home/sebastian/mambaforge3/etc/profile.d/conda.sh"
+CONDA_SH="$HOME/mambaforge3/etc/profile.d/conda.sh"
 ENV_NAME="harvard-npp-bs"
-ENV_PREFIX="/home/sebastian/mambaforge3/envs/harvard-npp-bs"
+ENV_PREFIX="$HOME/mambaforge3/envs/harvard-npp-bs"
 ENV_PYTHON="$ENV_PREFIX/bin/python"
 
 if [[ ! -f "$CONDA_SH" ]]; then
